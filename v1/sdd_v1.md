@@ -8,14 +8,21 @@
 
 ## 2. CLI 介面規格（Interface Specification）
 
-### `python v1\main.py <command> [options]`
+### `python v1/main.py <command> [options]`
 
-| 指令 | 參數 | 說明 | 範例 |
+>支援「互動式防呆機制」，若使用者遺漏參數，系統會以對話方式引導輸入，不會直接中斷執行。
+
+| 指令 | 參數/引數 | 說明 | 範例 |
 |---|---|---|---|
-| `tag` | `--name TEXT`<br>`--color TEXT` | 設定或更新標籤的代表顏色 | `python v1\main.py tag --name "工作" --color "blue"` |
-| `add` | `--date TEXT`<br>`--tag TEXT`<br>`--desc TEXT` | 新增行程 (日期格式 YYYY-MM-DD) | `python v1\main.py add --date "2026-03-20" --tag "工作" --desc "開會"` |
-| `list` | `--month TEXT` | 列出行程表 (格式 YYYY-MM，未提供則預設全部) | `python v1\main.py list --month "2026-03"` |
-| `delete` | `--id INT` | 刪除指定 ID 的行程 | `python v1\main.py delete --id 1` |
+| `tags` | 無 | 顯示目前所有已設定的標籤與顏色預覽 | `python main.py tags` |
+| `tag` | `--name TEXT`<br>`--color TEXT` | 設定或更新標籤的代表顏色 | `python v1/main.py tag --name "工作" --color "cyan"` |
+| `add` | `--date TEXT`<br>`--tag TEXT`<br>`--desc TEXT` | 新增行程 (支援 YYYY-MM-DD 或 HH:MM) | `python v1/main.py add --date "2026-03-25" --tag "工作"` |
+| `list` | `--month TEXT`<br>`--tag TEXT` | 列出行程表 (可依月份或標籤條件篩選) | `python v1/main.py list --month "2026-03"` |
+| `edit` | `--id INT` | 編輯指定 ID 的行程 (帶入預設值互動修改) | `python v1/main.py edit --id 1` |
+| `search` | `[KEYWORD]` (必填) | 全文搜尋行程內容與標籤，並高亮顯示 | `python v1/main.py search "會議"` |
+| `stats` | 無 | 顯示行事曆數據統計與標籤比例長條圖 | `python v1/main.py stats` |
+| `delete` | `--id INT` | 刪除指定 ID 的行程 (含 y/n 二次確認) | `python v1/main.py delete --id 1` |
+| `clear` | 無 | 清空所有行程資料 (含 y/n 危險操作確認) | `python v1/main.py clear` |
 
 ## 3. 資料模型（Data Model）
 
@@ -24,17 +31,17 @@
 ### Event (行程紀錄)
 | 欄位 | 型別 | 說明 | 必填 |
 |---|---|---|---|
-| id | int | 唯一識別碼，自動遞增 | y |
-| date | str | 行程日期 (YYYY-MM-DD) | y |
-| tag_name | str | 關聯的標籤名稱 | y |
-| description| str | 行程詳細內容 | y |
-| created_at | str | 建立時間戳記 (ISO 8601) | y |
+| id | int | 唯一識別碼，自動遞增 | ✅ |
+| date | str | 行程日期 (YYYY-MM-DD 或含時間) | ✅ |
+| tag_name | str | 關聯的標籤名稱 | ✅ |
+| description| str | 行程詳細內容 | ✅ |
+| created_at | str | 建立時間戳記 (ISO 8601) | ✅ |
 
 ### Tag (標籤設定)
 | 欄位 | 型別 | 說明 | 必填 |
 |---|---|---|---|
-| name | str | 標籤名稱做為 Key | y |
-| color | str | 終端機顯示的顏色代碼 | y |
+| name | str | 標籤名稱做為 Key | ✅ |
+| color | str | 終端機顯示的顏色代碼 | ✅ |
 
 ## 4. 模組架構（Module Design）
 
@@ -54,19 +61,16 @@ graph TD
 ## 5.錯誤處理規格（Error Handling）
 | 情境 | 預期行為 | 退出碼 |
 |---|---|---|
-| 找不到指定 ID (`delete`) | 輸出 `Error: Event ID [X] not found.` | 1 |
-| 日期格式錯誤 (`add`) | 輸出 `Error: Invalid date format. Use YYYY-MM-DD.` | 1 |
-| 使用未定義的標籤顏色 | Rich 回退至預設終端機顏色，不中斷程式 | 0 |
-| 必填參數缺失 | Typer 自動輸出 usage hint 與錯誤訊息 | 2 |
+| 找不到指定 ID (`delete`/ `edit`) | 輸出 `Error: Event ID [X] not found.` | 1 |
+| 日期格式錯誤 (`add`/ `edit`) | 觸發迴圈，持續提示使用者重新輸入正確格式 | 0 |
+| 必填參數缺失 | 不報錯，自動啟動 Rich Prompt 互動式問答 | 0 |
+| 查無搜尋結果 (`search`) | 提示找不到包含 [X] 的行程 | 0 |
 
 ## 6.測試案例（Test Cases）
 | # | 輸入指令 | 預期輸出 | 通過條件 |
 |---|---|---|---|
-| 1 | `python main.py tag --name "Exam" --color "red"` | `Success: Tag 'Exam' set to color red.` | stdout 包含 Success，tags.json 寫入正確 |
-| 2 | `python main.py add --date "2026-03-25" --tag "Exam" --desc "期中考"` | `Added Event: [1] 2026-03-25 (Exam) 期中考` | stdout 包含 Added，events.json 寫入正確 |
-| 3 | `python main.py list` | 以 Rich Table 顯示行程，Exam 顯示為紅色 | 退出碼 0，表格成功渲染 |
-| 4 | `python main.py delete --id 999` | `Error: Event ID 999 not found.` | 退出碼 1 |
-| 5 | `python main.py add --date "03/25" --tag "A" --desc "B"` | `Error: Invalid date format.` | 退出碼 1 |
-
-## 7.開啟
-.\venv\Scripts\activate
+| 1 | `python v1/main.py tag --name "Exam" --color "red"` | ✅ 成功: 標籤 'Exam' 已設定 | tags.json 寫入正確 |
+| 2 | `python v1/main.py add` | 終端機跳出 請輸入日期... 的互動式問答 | 成功捕捉缺漏參數並引導輸入 |
+| 3 | `python v1/main.py search "XYZ"` | 找不到包含 'XYZ' 的行程 | 退出碼 0 |
+| 4 | `python v1/main.py stats` | 顯示總行程數與 ████ 統計長條圖 | 畫面無亂碼，計算邏輯正確 |
+| 5 | `python v1/main.py clear` | 選擇 n，操作取消 | events.json 資料未被刪除 |
