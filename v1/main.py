@@ -10,13 +10,16 @@ from rich.prompt import Prompt, Confirm
 from rich.panel import Panel
 from rich.text import Text
 
+import pathlib
+
 # 初始化 CLI 應用與 Rich 輸出終端
 app = typer.Typer(help="個人彩色行事曆 (Color Calendar) CLI - v1.0", add_completion=False)
 console = Console()
 
 # --- 1. 資料存取層 (Storage Layer) ---
-EVENTS_FILE = "events.json"
-TAGS_FILE = "tags.json"
+BASE_DIR = pathlib.Path(__file__).parent.parent  # 指向 HW2/
+EVENTS_FILE = str(BASE_DIR / "events.json")
+TAGS_FILE = str(BASE_DIR / "tags.json")
 
 def load_json(filepath: str, default_data):
     """讀取 JSON 檔案，若不存在或損毀則回傳預設值"""
@@ -59,21 +62,54 @@ def get_formatted_tag(tag_name: str, tags: dict) -> str:
 
 @app.command()
 def tag(
-    name: str = typer.Option(None, help="標籤名稱"), 
-    color: str = typer.Option(None, help="顏色 (如 red, blue, green)")
+    name: str = typer.Option(None, help="標籤名稱"),
+    color: str = typer.Option(None, help="顏色 (如 red, blue, green)"),
+    delete: bool = typer.Option(False, "--delete", help="刪除指定標籤及其所有行程")
 ):
-    """設定或更新標籤顏色 (互動式)"""
-    # 互動式防呆：如果沒填參數就用問的
+    """設定、更新或刪除標籤。刪除時會一併移除使用該標籤的所有行程。"""
     if not name:
         name = Prompt.ask("請輸入標籤名稱 [cyan](例如：工作、休閒)[/cyan]")
+
+    tags = load_json(TAGS_FILE, {})
+
+    # --- 刪除標籤分支 ---
+    if delete:
+        if name not in tags:
+            console.print(f"[bold red]錯誤:[/bold red] 找不到標籤 '{name}'，無法刪除。")
+            raise typer.Exit(code=1)
+
+        events = load_json(EVENTS_FILE, [])
+        affected = [e for e in events if e["tag_name"] == name]
+
+        # 告知使用者影響範圍
+        console.print(f"\n[bold yellow]⚠️  警告：[/bold yellow]刪除標籤 '[bold]{name}[/bold]' 將同時刪除以下 [bold red]{len(affected)}[/bold red] 筆行程：\n")
+        if affected:
+            for e in affected:
+                console.print(f"  • [{e['id']}] {e['date']} — {e['description']}")
+        else:
+            console.print("  （此標籤目前沒有對應的行程）")
+
+        console.print()
+        if Confirm.ask(f"[bold red]確定要刪除標籤 '{name}' 及上列所有行程嗎？[/bold red]", default=False):
+            # 同時更新 tags.json 與 events.json
+            del tags[name]
+            save_json(TAGS_FILE, tags)
+
+            remaining_events = [e for e in events if e["tag_name"] != name]
+            save_json(EVENTS_FILE, remaining_events)
+
+            console.print(f"[bold green]✅ 標籤 '{name}' 與 {len(affected)} 筆行程已成功刪除。[/bold green]")
+        else:
+            console.print("[dim]操作已取消。[/dim]")
+        return
+
+    # --- 新增 / 更新標籤分支（原有邏輯）---
     if not color:
         color = Prompt.ask("請輸入標籤顏色 [cyan](如 red, blue, green, yellow)[/cyan]")
 
-    tags = load_json(TAGS_FILE, {})
     tags[name] = color
     save_json(TAGS_FILE, tags)
     console.print(f"[bold green]✅ 成功:[/bold green] 標籤 '{name}' 已設定為 [{color}]{color}[/{color}]。")
-
 
 @app.command(name="tags")
 def show_tags():
@@ -313,6 +349,54 @@ def clear():
         console.print("[bold green]✅ 所有行程已清空。[/bold green]")
     else:
         console.print("[dim]操作已取消。[/dim]")
+
+
+@app.command()
+def export(
+    output: str = typer.Option("events_export", help="輸出檔案名稱（不含副檔名）"),
+    format: str = typer.Option("csv", help="輸出格式：csv 或 txt"),
+    month: str = typer.Option(None, help="只匯出特定月份 (YYYY-MM)"),
+    tag: str = typer.Option(None, help="只匯出特定標籤的行程")
+):
+    """將行程匯出為 CSV 或純文字格式"""
+    import csv
+
+    events = load_json(EVENTS_FILE, [])
+
+    # 套用篩選條件（與 list 指令一致）
+    if month:
+        events = [e for e in events if e["date"].startswith(month)]
+    if tag:
+        events = [e for e in events if e["tag_name"] == tag]
+
+    events.sort(key=lambda x: x["date"])
+
+    if not events:
+        console.print("[yellow]查無符合條件的行程可供匯出。[/yellow]")
+        raise typer.Exit(code=0)
+
+    if format == "csv":
+        filepath = str(BASE_DIR / f"{output}.csv")
+        fieldnames = ["id", "date", "tag_name", "description", "created_at"]
+        with open(filepath, "w", newline="", encoding="utf-8-sig") as f:
+            writer = csv.DictWriter(f, fieldnames=fieldnames)
+            writer.writeheader()
+            for e in events:
+                writer.writerow({k: e.get(k, "") for k in fieldnames})
+
+    elif format == "txt":
+        filepath = str(BASE_DIR / f"{output}.txt")
+        with open(filepath, "w", encoding="utf-8") as f:
+            f.write(f"行程匯出紀錄 — 共 {len(events)} 筆\n")
+            f.write("=" * 40 + "\n")
+            for e in events:
+                f.write(f"[{e['id']}] {e['date']} | {e['tag_name']} | {e['description']}\n")
+
+    else:
+        console.print(f"[bold red]錯誤:[/bold red] 不支援的格式 '{format}'，請使用 csv 或 txt。")
+        raise typer.Exit(code=2)
+
+    console.print(f"[bold green]✅ 成功匯出 {len(events)} 筆行程至：[/bold green][cyan]{filepath}[/cyan]")
 
 if __name__ == "__main__":
     app()

@@ -8,25 +8,29 @@
 
 ## 2. CLI 介面規格（Interface Specification）
 
-### `python v1/main.py <command> [options]`
+首先於`hw2-implementation-of-sdd-specification-optimization-chien0822`目錄下開好虛擬環境，再進入資料夾`v1`
+
+### `python main.py <command> [options]`
 
 >支援「互動式防呆機制」，若使用者遺漏參數，系統會以對話方式引導輸入，不會直接中斷執行。
 
 | 指令 | 參數/引數 | 說明 | 範例 |
 |---|---|---|---|
 | `tags` | 無 | 顯示目前所有已設定的標籤與顏色預覽 | `python main.py tags` |
-| `tag` | `--name TEXT`<br>`--color TEXT` | 設定或更新標籤的代表顏色 | `python v1/main.py tag --name "工作" --color "cyan"` |
-| `add` | `--date TEXT`<br>`--tag TEXT`<br>`--desc TEXT` | 新增行程 (支援 YYYY-MM-DD 或 HH:MM) | `python v1/main.py add --date "2026-03-25" --tag "工作"` |
-| `list` | `--month TEXT`<br>`--tag TEXT` | 列出行程表 (可依月份或標籤條件篩選) | `python v1/main.py list --month "2026-03"` |
-| `edit` | `--id INT` | 編輯指定 ID 的行程 (帶入預設值互動修改) | `python v1/main.py edit --id 1` |
-| `search` | `[KEYWORD]` (必填) | 全文搜尋行程內容與標籤，並高亮顯示 | `python v1/main.py search "會議"` |
-| `stats` | 無 | 顯示行事曆數據統計與標籤比例長條圖 | `python v1/main.py stats` |
-| `delete` | `--id INT` | 刪除指定 ID 的行程 (含 y/n 二次確認) | `python v1/main.py delete --id 1` |
-| `clear` | 無 | 清空所有行程資料 (含 y/n 危險操作確認) | `python v1/main.py clear` |
+| `tag` | `--name TEXT --color TEXT` | 設定、更新標籤顏色 | `python main.py tag --name "Work" --color "blue"` |
+| `tag` | `--name TEXT --delete` | 刪除標籤與其行程 | `python main.py tag --name "Work" --delete` |
+| `add` | `--date TEXT`<br>`--tag TEXT`<br>`--desc TEXT` | 新增行程 (支援 YYYY-MM-DD 或 HH:MM) | `python main.py add --date "2026-03-25" --tag "Work"` |
+| `list` | `--month TEXT`<br>`--tag TEXT` | 列出行程表 (可依月份或標籤條件篩選) | `python main.py list --month "2026-03"` |
+| `edit` | `--id INT` | 編輯指定 ID 的行程 (帶入預設值互動修改) | `python main.py edit --id 1` |
+| `search` | `[KEYWORD]` (必填) | 全文搜尋行程內容與標籤，並高亮顯示 | `python main.py search "meeting"` |
+| `stats` | 無 | 顯示行事曆數據統計與標籤比例長條圖 | `python main.py stats` |
+| `delete` | `--id INT` | 刪除指定 ID 的行程 (y/n) | `python main.py delete --id 1` |
+| `clear` | 無 | 清空所有行程資料 (y/n) | `python main.py clear` |
+| `export` | `--output TEXT`<br>`--format TEXT`<br>`--month TEXT`<br>`--tag TEXT` | 將行程匯出為 CSV 或純文字檔，可搭配月份或標籤篩選 | `python main.py export --format csv --month 2026-03` |
 
 ## 3. 資料模型（Data Model）
 
-資料統一儲存於本地端的 JSON 檔案中（`events.json` 與 `tags.json`）。
+資料統一儲存於本地端的 JSON 檔案中（`events.json` 與 `tags.json`），兩份檔案都在 v1 資料夾外。
 
 ### Event (行程紀錄)
 | 欄位 | 型別 | 說明 | 必填 |
@@ -65,12 +69,16 @@ graph TD
 | 日期格式錯誤 (`add`/ `edit`) | 觸發迴圈，持續提示使用者重新輸入正確格式 | 0 |
 | 必填參數缺失 | 不報錯，自動啟動 Rich Prompt 互動式問答 | 0 |
 | 查無搜尋結果 (`search`) | 提示找不到包含 [X] 的行程 | 0 |
+| `export` 指定不支援的格式 | 輸出 `Error: Unsupported format '[X]'. Use csv or txt.` | 2 |
+| `export` 篩選後無符合行程 | 輸出 `Warning: No events found to export.` | 0 |
 
 ## 6.測試案例（Test Cases）
 | # | 輸入指令 | 預期輸出 | 通過條件 |
 |---|---|---|---|
-| 1 | `python v1/main.py tag --name "Exam" --color "red"` | ✅ 成功: 標籤 'Exam' 已設定 | tags.json 寫入正確 |
+| 1 | `python v1/main.py tag --name "Dating" --color "green"` | ✅ 成功: 標籤 'Exam' 已設定 | tags.json 寫入正確 |
 | 2 | `python v1/main.py add` | 終端機跳出 請輸入日期... 的互動式問答 | 成功捕捉缺漏參數並引導輸入 |
-| 3 | `python v1/main.py search "XYZ"` | 找不到包含 'XYZ' 的行程 | 退出碼 0 |
-| 4 | `python v1/main.py stats` | 顯示總行程數與 ████ 統計長條圖 | 畫面無亂碼，計算邏輯正確 |
-| 5 | `python v1/main.py clear` | 選擇 n，操作取消 | events.json 資料未被刪除 |
+| 3 | `python v1/main.py add --date "2026-03-26" --tag "Dating" --desc "with Lisa" ` | ✅ 已新增行程: [1] 2026-03-26 (Dating) - with Lisa | events.json 寫入正確 |
+| 4 | `python v1/main.py search "XYZ"` | 找不到包含 'XYZ' 的行程 | 退出碼 0 |
+| 5 | `python v1/main.py stats` | 顯示總行程數與 ████ 統計長條圖 | 畫面無亂碼，計算邏輯正確 |
+| 6 | `python v1/main.py clear` | 選擇 n，操作取消 | events.json 資料未被刪除 |
+| 7 | `python v1/main.py tag --name "Dating" --delete` | 選擇y，執行操作 | events.json內該標籤的行程被刪除，tags.json內該標籤被刪除 |
